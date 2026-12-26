@@ -39,12 +39,15 @@ function validPassword(value) {
     [...value].length >= MIN_PASSWORD_LENGTH;
 }
 
-export async function handleBootstrap(request, env, setup) {
+export async function handleBootstrap(request, db, setup) {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed" }, 405, { Allow: "POST" });
   }
+  if (!setup) {
+    return json({ code: "missing_build", error: "Run npm run build to enable account setup" }, 503);
+  }
   const code = request.headers.get("X-Setup-Code") || "";
-  if (!setup || !/^[A-Za-z0-9_-]{43}$/.test(code) ||
+  if (!/^[A-Za-z0-9_-]{43}$/.test(code) ||
       !timingSafeEqualStrings(await sha256Hex(code), setup.digest)) {
     return json({ error: "Invalid setup link" }, 403);
   }
@@ -56,12 +59,12 @@ export async function handleBootstrap(request, env, setup) {
   if (typeof password !== "string" || !/^[A-Za-z0-9_-]{32}$/.test(password)) {
     return json({ error: "Invalid generated password" }, 400);
   }
-  const { created } = await bootstrapUser(env.DB, "admin", password);
+  const { created } = await bootstrapUser(db, "admin", password);
   if (!created) return json({ error: "Account already initialized" }, 409);
   return json({ ok: true, username: "admin" }, 201);
 }
 
-export async function handleApiRequest(request, env, url, { username, vault }) {
+export async function handleApiRequest(request, env, url, { db, username, vault }) {
   const { pathname } = url;
 
   if (pathname === "/api/password") {
@@ -72,7 +75,7 @@ export async function handleApiRequest(request, env, url, { username, vault }) {
     if (!validPassword(newPassword)) {
       return json({ error: `newPassword must be at least ${MIN_PASSWORD_LENGTH} characters` }, 400);
     }
-    await changeUserPassword(env.DB, username, vault, newPassword);
+    await changeUserPassword(db, username, vault, newPassword);
     return json({ ok: true });
   }
 
@@ -87,7 +90,7 @@ export async function handleApiRequest(request, env, url, { username, vault }) {
     if (!Number.isSafeInteger(keepVersions)) throw new HttpError(400, "Invalid keepVersions");
     const trashDays = parseNonNegNumber(body.trashDays, 30, "trashDays");
 
-    const report = await runGc(env.DB, username, vault, {
+    const report = await runGc(db, username, vault, {
       dryRun,
       graceDays,
       keepVersions,
@@ -100,7 +103,7 @@ export async function handleApiRequest(request, env, url, { username, vault }) {
     if (request.method !== "GET") {
       return json({ error: "Method not allowed" }, 405, { Allow: "GET" });
     }
-    const items = await listTrash(env.DB, username, vault);
+    const items = await listTrash(db, username, vault);
     return json({ ok: true, items });
   }
 
@@ -113,9 +116,9 @@ export async function handleApiRequest(request, env, url, { username, vault }) {
     if (!path || path === "/") {
       return json({ error: "Valid non-root path required" }, 400);
     }
-    const locks = await loadLocks(request, env.DB, username, vault, path);
+    const locks = await loadLocks(request, db, username, vault, path);
     locks.require(path, { membership: true, tree: true });
-    const result = await restoreFromTrash(env.DB, username, vault, path, {
+    const result = await restoreFromTrash(db, username, vault, path, {
       recursive: readBoolean(body.recursive, false, "recursive"),
       limits: getLimits(env),
     });
@@ -131,7 +134,7 @@ export async function handleApiRequest(request, env, url, { username, vault }) {
     if (!path || path === "/") {
       return json({ error: "Query parameter 'path' must be a valid non-root path" }, 400);
     }
-    const result = await listPathVersions(env.DB, username, vault, path);
+    const result = await listPathVersions(db, username, vault, path);
     return json({ ok: true, ...result });
   }
 
@@ -147,9 +150,9 @@ export async function handleApiRequest(request, env, url, { username, vault }) {
     if (!Number.isSafeInteger(body.versionId) || body.versionId <= 0) {
       return json({ error: "Positive integer versionId required" }, 400);
     }
-    const locks = await loadLocks(request, env.DB, username, vault, path);
-    locks.require(path, { membership: !await getEntry(env.DB, username, vault, path) });
-    const result = await restorePathVersion(env.DB, username, vault, path, body.versionId, getLimits(env));
+    const locks = await loadLocks(request, db, username, vault, path);
+    locks.require(path, { membership: !await getEntry(db, username, vault, path) });
+    const result = await restorePathVersion(db, username, vault, path, body.versionId, getLimits(env));
     if (result.error) return json({ error: result.error }, result.status);
     return json(result);
   }

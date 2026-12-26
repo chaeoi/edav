@@ -8,3 +8,4 @@ dist/
 .env.*
 .dev.vars.*
 functions/_lib/setup.generated.js
+functions/api/bootstrap.js

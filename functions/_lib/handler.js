@@ -37,8 +37,9 @@ async function route(context, setup) {
       return response("Not found", 404);
     }
 
-    if (!env?.DB) {
-      return json({ code: "missing_db", error: "D1 database binding 'DB' is not configured" }, 500);
+    const db = env?.edav ?? env?.DB;
+    if (typeof db?.prepare !== "function" || typeof db.batch !== "function") {
+      return json({ code: "missing_db", error: "Bind a D1 database as 'edav'" }, 500);
     }
 
     const origin = request.headers.get("Origin");
@@ -47,16 +48,16 @@ async function route(context, setup) {
     }
 
     if (url.pathname === "/api/bootstrap") {
-      return await handleBootstrap(request, env, setup);
+      return await handleBootstrap(request, db, setup);
     }
 
     const auth = parseBasicAuth(request);
     if (!auth) return unauthorizedResponse();
 
     for (let attempt = 0; attempt < 4; attempt++) {
-      const vault = await authenticateUser(env.DB, auth.username, auth.password);
+      const vault = await authenticateUser(db, auth.username, auth.password);
       if (!vault) return unauthorizedResponse();
-      const session = { username: auth.username, vault };
+      const session = { db, username: auth.username, vault };
       try {
         const handle = isApi ? handleApiRequest : handleDavRequest;
         return await handle(request, env, url, session);

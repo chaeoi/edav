@@ -89,7 +89,7 @@ export function basicAuthHeader(username, password) {
 
 export function createTestApp(extraEnv = {}) {
   const { DB, sqlite, queryLog } = createMockD1();
-  const env = { DB, ...extraEnv };
+  const env = { edav: DB, ...extraEnv };
   const origin = "https://dav.example.test";
 
   async function call(method, path, { headers = {}, body, auth, host, setup = setupLink } = {}) {

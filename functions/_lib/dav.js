@@ -13,7 +13,7 @@ import { findProperties, loadProperties, patchProperties, propertyStatement, XML
 const METHODS = ["OPTIONS", "PROPFIND", "GET", "HEAD", "PUT", "DELETE", "MKCOL", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH"];
 const DAV_ALLOW = METHODS.join(", ");
 
-export async function handleDavRequest(request, env, url, { username, vault }) {
+export async function handleDavRequest(request, env, url, { db, username, vault }) {
   const path = normalizeDavPath(url.pathname);
   if (!path) throw new HttpError(400, "Bad path");
   const method = request.method.toUpperCase();
@@ -21,7 +21,6 @@ export async function handleDavRequest(request, env, url, { username, vault }) {
     return response(null, 204, { DAV: "1, 2", Allow: DAV_ALLOW, "MS-Author-Via": "DAV" });
   }
   if (!METHODS.includes(method)) return response("Method not allowed", 405, { Allow: DAV_ALLOW });
-  const db = env.DB;
   const entry = await getEntry(db, username, vault, path);
   const modified = checkPreconditions(request, entry);
   const read = method === "GET" || method === "HEAD";

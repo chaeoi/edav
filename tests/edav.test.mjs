@@ -31,7 +31,7 @@ describe("edav bootstrap, auth, and security boundaries", () => {
       body: JSON.stringify({ password: PASS }), setup,
     });
     assert.equal((await app.call("GET", "/api/bootstrap")).status, 405);
-    assert.equal((await init(SETUP_CODE, null)).status, 403);
+    assert.equal((await init(SETUP_CODE, null)).status, 503);
     assert.equal((await init("")).status, 403);
     assert.equal((await init("B".repeat(43))).status, 403);
     assert.equal((await init(SETUP_CODE, { ...setupLink, expiresAt: 0 })).status, 410);

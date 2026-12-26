@@ -24,10 +24,10 @@ it("serves only the homepage, setup page and their assets directly from the repo
   const routes = JSON.parse(readFileSync(new URL("../_routes.json", import.meta.url), "utf8"));
   assert.deepEqual(routes.include, ["/*"]);
   assert.deepEqual(routes.exclude, ["/", "/index.html", "/setup", "/assets/css/app.css", "/assets/js/setup.js"]);
-  const { call } = createTestApp({ DB: undefined });
+  const { call } = createTestApp({ edav: undefined });
   for (const path of [
     "/README.md", "/functions/_lib/db.js", "/functions/_lib/saxes.js",
-    "/tests/helpers.mjs", "/package.json", "/scripts/build.mjs", "/functions/_lib/setup.generated.js",
+    "/tests/helpers.mjs", "/package.json", "/scripts/build.mjs", "/functions/api/bootstrap.js",
   ]) {
     assert.equal((await call("GET", path)).status, 404);
   }

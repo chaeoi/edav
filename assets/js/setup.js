@@ -61,9 +61,12 @@ async function initialize(checkExisting = false) {
     if (res.status === 409) return stop("账号已创建。请使用首次初始化时保存的密码登录。");
     if (res.status === 410) return stop("链接已过期。如尚未创建账号，请重新部署并打开新链接。");
     if (res.status === 403) return stop("请从对应的生产部署构建日志中复制完整链接。");
+    if (res.status === 503 && (await res.json()).code === "missing_build") {
+      return stop("请将 Pages 构建命令设为 npm run build，重新部署后打开构建日志中的新链接。");
+    }
     if (res.status === 500 && (await res.json()).code === "missing_db") {
       clear();
-      return status("未绑定数据库", "请先将 D1 数据库 edav 绑定到生产环境的 DB，再重新部署并使用新链接。");
+      return status("未绑定数据库", "请在生产环境添加 D1 绑定，变量名填 edav，再重新部署并使用新链接。");
     }
     throw new Error();
   } catch {

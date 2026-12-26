@@ -298,6 +298,37 @@ it("rolls back a failed version append together with its entry and revision", as
   assert.equal((await history("/f")).versions.length, 1);
 });
 
+it("lets Tampermonkey create, upload and retrieve a WebDAV backup with Basic auth", async () => {
+  const { call, send } = await setup();
+  const headers = { Origin: "chrome-extension://dhdgffkkebhmkfjojejmpbldmpobfkfo" };
+  const dir = "/dav/Tampermonkey/";
+  const file = dir + "backup.zip";
+  assert.equal((await send("OPTIONS", "/dav/", null, headers)).status, 204);
+  assert.equal((await send("PROPFIND", dir, null, { ...headers, Depth: "0" })).status, 404);
+  assert.equal((await call("MKCOL", dir, { headers })).status, 401);
+  assert.equal((await send("MKCOL", dir, null, headers)).status, 201);
+  const invalid = basicAuthHeader(username, "wrong-password");
+  assert.equal((await call("PUT", file, { headers, auth: invalid, body: "bad" })).status, 401);
+  assert.equal((await send("PUT", file, "backup", headers)).status, 201);
+  const list = await send("PROPFIND", dir, null, { ...headers, Depth: "1" });
+  assert.equal(list.status, 207);
+  assert.ok((await list.text()).includes(file));
+  assert.equal(await (await send("GET", file, null, headers)).text(), "backup");
+  const edge = { Origin: "chrome-extension://iikmkjmpaadaobahmlepeloendndfphd" };
+  assert.equal((await send("DELETE", file, null, edge)).status, 204);
+});
+
+it("keeps the extension exception limited to known origins and WebDAV", async () => {
+  const { post, put } = await setup();
+  const Origin = "chrome-extension://dhdgffkkebhmkfjojejmpbldmpobfkfo";
+  for (const path of ["setup", "bootstrap", "password"]) {
+    assert.equal((await post(path, {}, { Origin })).status, 403);
+  }
+  for (const other of ["null", Origin + ".example", "chrome-extension://" + "a".repeat(32)]) {
+    assert.equal((await put("/blocked", "data", { Origin: other })).status, 403);
+  }
+});
+
 it("rejects cross-origin writes while allowing same-origin clients and UTF-8 paths", async () => {
   const { origin, put, send } = await setup();
   const path = "/" + encodeURIComponent("笔记 & #1");

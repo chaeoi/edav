@@ -11,6 +11,14 @@ import {
   unauthorizedResponse,
 } from "./http.js";
 
+// Tampermonkey sends its extension origin even on authenticated WebDAV requests.
+const TAMPERMONKEY_ORIGINS = new Set([
+  "chrome-extension://dhdgffkkebhmkfjojejmpbldmpobfkfo", // Chrome
+  "chrome-extension://gcalenpjmijncebpfijmoaglllgpjagf", // Chrome Beta
+  "chrome-extension://iikmkjmpaadaobahmlepeloendndfphd", // Edge
+  "chrome-extension://fcmfnpggmnlmfebfghbfnillijihnkoh", // Edge Beta
+]);
+
 function isLocalhost(hostname) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
@@ -43,7 +51,9 @@ async function route(context) {
     }
 
     const origin = request.headers.get("Origin");
-    if (origin && origin !== url.origin && !["GET", "HEAD", "PROPFIND", "OPTIONS"].includes(request.method)) {
+    const extensionDav = isDav && TAMPERMONKEY_ORIGINS.has(origin);
+    if (origin && origin !== url.origin && !extensionDav &&
+        !["GET", "HEAD", "PROPFIND", "OPTIONS"].includes(request.method)) {
       return json({ error: "Cross-origin write rejected" }, 403);
     }
 

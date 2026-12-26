@@ -23,6 +23,12 @@ edav 是运行在 Cloudflare Pages Functions 和 D1 上的单账号 WebDAV 服�
 
 D1 中的文件内容、路径、自定义属性和锁的路径及所有者信息均加密保存。用户名、大小、时间、关联标识和锁令牌等元数据可见。
 
+## 油猴备份
+
+在 Tampermonkey 的「实用工具」中选择 WebDAV，地址填 `https://<域名>/dav/`，用户名填 `admin`，密码填初始化时保存的密码。点击「导出」后，可在「显示备份」中查看和导入 ZIP 文件。油猴会自动创建 `Tampermonkey/` 目录，地址里无需再加这一层。
+
+edav 允许 Chrome 和 Edge 商店版 Tampermonkey（含 Beta）通过认证后写入 WebDAV。普通网页的跨域写入和扩展对管理 API 的跨域写入仍会被拒绝。
+
 ## 容量设置
 
 | 可选环境变量 | 默认值 | 含义 |

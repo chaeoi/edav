@@ -6,7 +6,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node --check functions/_lib/handler.js && node --check assets/js/home.js && node --check assets/js/setup.js",
     "test": "node --test tests/*.test.mjs"
   }
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { basicAuthHeader, SETUP_CODE, setupLink, createTestApp } from "./helpers.mjs";
+import { basicAuthHeader, createTestApp } from "./helpers.mjs";
 
 const USER = "admin";
 const PASS = "A".repeat(32);
@@ -8,7 +8,7 @@ const AUTH = basicAuthHeader(USER, PASS);
 
 async function bootstrapDefault(app, password = PASS) {
   const res = await app.call("POST", "/api/bootstrap", {
-    headers: { "Content-Type": "application/json", "X-Setup-Code": SETUP_CODE },
+    headers: { "Content-Type": "application/json", "X-Setup-Code": await app.prepare() },
     body: JSON.stringify({ password }),
   });
   assert.equal(res.status, 201);
@@ -24,25 +24,12 @@ describe("edav bootstrap, auth, and security boundaries", () => {
     assert.equal(httpLocal.status, 401);
   });
 
-  it("requires a current deployment link and rejects cross-origin initialization", async () => {
-    const app = createTestApp();
-    const init = (code, setup, headers = {}) => app.call("POST", "/api/bootstrap", {
-      headers: { "X-Setup-Code": code, ...headers },
-      body: JSON.stringify({ password: PASS }), setup,
-    });
-    assert.equal((await app.call("GET", "/api/bootstrap")).status, 405);
-    assert.equal((await init(SETUP_CODE, null)).status, 503);
-    assert.equal((await init("")).status, 403);
-    assert.equal((await init("B".repeat(43))).status, 403);
-    assert.equal((await init(SETUP_CODE, { ...setupLink, expiresAt: 0 })).status, 410);
-    assert.equal((await init(SETUP_CODE, setupLink, { Origin: "https://other.example" })).status, 403);
-    assert.deepEqual(app.queryLog, []);
-  });
-
   it("creates only admin once without returning or storing the password", async () => {
     const app = createTestApp();
+    const code = await app.prepare();
+    app.queryLog.length = 0;
     const init = password => app.call("POST", "/api/bootstrap", {
-      headers: { "X-Setup-Code": SETUP_CODE },
+      headers: { "X-Setup-Code": code },
       body: JSON.stringify({ username: "ignored", password }),
     });
     for (const bad of ["short", null, " ".repeat(32), "A".repeat(33)]) {

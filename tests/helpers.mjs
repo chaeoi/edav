@@ -2,15 +2,8 @@
 // Mirrors Cloudflare D1 semantics: transactional batch(), meta.changes,
 // and BLOB columns returned as plain number arrays (Uint8Array -> number[]).
 
-import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { handleRequest } from "../functions/_lib/handler.js";
-
-export const SETUP_CODE = randomBytes(32).toString("base64url");
-export const setupLink = {
-  digest: createHash("sha256").update(SETUP_CODE).digest("hex"),
-  expiresAt: Date.now() + 60000,
-};
+import { onRequest } from "../functions/[[path]].js";
 
 function normalizeD1Row(row) {
   if (!row) return null;
@@ -92,13 +85,20 @@ export function createTestApp(extraEnv = {}) {
   const env = { edav: DB, ...extraEnv };
   const origin = "https://dav.example.test";
 
-  async function call(method, path, { headers = {}, body, auth, host, setup = setupLink } = {}) {
+  async function call(method, path, { headers = {}, body, auth, host } = {}) {
     const reqHeaders = new Headers(headers);
     if (auth) reqHeaders.set("Authorization", auth);
     const url = (host || origin) + path;
     const request = new Request(url, { method, headers: reqHeaders, body });
-    return handleRequest({ request, env }, setup);
+    return onRequest({ request, env });
   }
 
-  return { DB, sqlite, queryLog, env, origin, call };
+  async function prepare() {
+    const result = await call("POST", "/api/setup");
+    if (!result.ok) throw new Error(await result.text());
+    const { link } = sqlite.prepare("SELECT link FROM setup").get();
+    return new URL(link).hash.slice(1);
+  }
+
+  return { DB, sqlite, queryLog, env, origin, call, prepare };
 }

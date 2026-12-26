@@ -1,6 +1,6 @@
 // Main Cloudflare Pages Functions request router and authentication boundary.
 
-import { handleApiRequest, handleBootstrap } from "./api.js";
+import { handleApiRequest, handleSetup } from "./api.js";
 import { handleDavRequest } from "./dav.js";
 import { authenticateUser, WriteConflict } from "./db.js";
 import {
@@ -15,13 +15,13 @@ function isLocalhost(hostname) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
 
-export async function handleRequest(context, setup) {
-  const result = await route(context, setup);
+export async function handleRequest(context) {
+  const result = await route(context);
   if (context.request.method !== "HEAD" || !result.body) return result;
   return new Response(null, { status: result.status, headers: result.headers });
 }
 
-async function route(context, setup) {
+async function route(context) {
   const { request, env } = context;
 
   try {
@@ -47,8 +47,8 @@ async function route(context, setup) {
       return json({ error: "Cross-origin write rejected" }, 403);
     }
 
-    if (url.pathname === "/api/bootstrap") {
-      return await handleBootstrap(request, db, setup);
+    if (url.pathname === "/api/setup" || url.pathname === "/api/bootstrap") {
+      return await handleSetup(request, db, url);
     }
 
     const auth = parseBasicAuth(request);

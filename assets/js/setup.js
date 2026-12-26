@@ -59,14 +59,11 @@ async function initialize(checkExisting = false) {
       if (auth.status !== 401 && auth.status !== 503) throw new Error();
     }
     if (res.status === 409) return stop("账号已创建。请使用首次初始化时保存的密码登录。");
-    if (res.status === 410) return stop("链接已过期。如尚未创建账号，请重新部署并打开新链接。");
-    if (res.status === 403) return stop("请从对应的生产部署构建日志中复制完整链接。");
-    if (res.status === 503 && (await res.json()).code === "missing_build") {
-      return stop("请将 Pages 构建命令设为 npm run build，重新部署后打开构建日志中的新链接。");
-    }
+    if (res.status === 410) return stop("链接已过期。请刷新站点首页，再从 D1 的 setup 表复制新链接。");
+    if (res.status === 403) return stop("请从 D1 的 setup 表复制 link 列的完整链接。");
     if (res.status === 500 && (await res.json()).code === "missing_db") {
       clear();
-      return status("未绑定数据库", "请在生产环境添加 D1 绑定，变量名填 edav，再重新部署并使用新链接。");
+      return status("未绑定数据库", "请在生产环境添加 D1 绑定，变量名填 edav，再重新部署并访问首页。");
     }
     throw new Error();
   } catch {
@@ -79,7 +76,7 @@ async function initialize(checkExisting = false) {
 
 function success() {
   code = "";
-  status("初始化完成", "请立即保存密码。刷新或离开页面后将无法再次查看，丢失密码将无法解密文件。");
+  status("初始化完成", "一次性链接已从 D1 删除。请立即保存密码，离开页面后将无法再次查看，丢失密码将无法解密文件。");
   showPassword();
   done.hidden = false;
 }
@@ -104,7 +101,7 @@ function openLink() {
   history.replaceState(null, "", "/setup");
   if (password) return;
   if (!/^[A-Za-z0-9_-]{43}$/.test(fragment)) {
-    return stop("请从生产部署的构建日志打开完整链接。已创建的账号无法重复初始化。");
+    return stop("请先访问站点首页，再从 D1 的 setup 表打开完整链接。已创建的账号无法重复初始化。");
   }
   if (!window.isSecureContext || window.top !== window.self) {
     return stop("请在独立窗口通过 HTTPS 打开完整链接。");

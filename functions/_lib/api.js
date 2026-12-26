@@ -2,10 +2,12 @@
 
 import { getLimits, MIN_PASSWORD_LENGTH } from "./config.js";
 import { loadLocks } from "./locks.js";
-import { sha256Hex, timingSafeEqualStrings } from "./crypto.js";
+import { timingSafeEqualStrings } from "./crypto.js";
 import {
   getEntry,
   bootstrapUser,
+  prepareSetup,
+  setupState,
   changeUserPassword,
   listPathVersions,
   listTrash,
@@ -39,28 +41,31 @@ function validPassword(value) {
     [...value].length >= MIN_PASSWORD_LENGTH;
 }
 
-export async function handleBootstrap(request, db, setup) {
+export async function handleSetup(request, db, url) {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed" }, 405, { Allow: "POST" });
   }
-  if (!setup) {
-    return json({ code: "missing_build", error: "Run npm run build to enable account setup" }, 503);
+  if (url.pathname === "/api/setup") {
+    const initialized = await prepareSetup(db, url.origin);
+    return json({ ok: true, initialized });
   }
   const code = request.headers.get("X-Setup-Code") || "";
-  if (!/^[A-Za-z0-9_-]{43}$/.test(code) ||
-      !timingSafeEqualStrings(await sha256Hex(code), setup.digest)) {
-    return json({ error: "Invalid setup link" }, 403);
-  }
-  if (!Number.isFinite(setup.expiresAt) || Date.now() >= setup.expiresAt) {
-    return json({ error: "Setup link expired" }, 410);
-  }
-
+  if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return json({ error: "Invalid setup link" }, 403);
   const { password } = await readJsonBody(request);
   if (typeof password !== "string" || !/^[A-Za-z0-9_-]{32}$/.test(password)) {
     return json({ error: "Invalid generated password" }, 400);
   }
-  const { created } = await bootstrapUser(db, "admin", password);
-  if (!created) return json({ error: "Account already initialized" }, 409);
+  const state = await setupState(db);
+  if (state.initialized) return json({ error: "Account already initialized" }, 409);
+  if (!state.link || !timingSafeEqualStrings(state.link, `${url.origin}/setup#${code}`)) {
+    return json({ error: "Invalid setup link" }, 403);
+  }
+  if (Date.now() >= state.expires_at) return json({ error: "Setup link expired" }, 410);
+  const { created } = await bootstrapUser(db, "admin", password, state.link);
+  if (!created) {
+    if ((await setupState(db)).initialized) return json({ error: "Account already initialized" }, 409);
+    return json({ error: "Setup link expired" }, 410);
+  }
   return json({ ok: true, username: "admin" }, 201);
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
-import { basicAuthHeader, SETUP_CODE, createTestApp } from "./helpers.mjs";
+import { basicAuthHeader, createTestApp } from "./helpers.mjs";
 import { readBody } from "../functions/_lib/http.js";
 
 const username = "admin";
@@ -15,19 +15,20 @@ async function setup(env = {}) {
   const post = (path, body, headers) => send("POST", "/api/" + path, JSON.stringify(body), headers);
   const put = (path, body, headers) => send("PUT", "/dav" + path, body, headers);
   const history = async path => (await send("GET", "/api/versions?path=" + path)).json();
-  const init = await post("bootstrap", { password }, { "X-Setup-Code": SETUP_CODE });
+  const code = await app.prepare();
+  const init = await post("bootstrap", { password }, { "X-Setup-Code": code });
   assert.equal(init.status, 201);
-  return { ...app, send, post, put, history };
+  return { ...app, code, send, post, put, history };
 }
 
 it("serves only the homepage, setup page and their assets directly from the repository root", async () => {
   const routes = JSON.parse(readFileSync(new URL("../_routes.json", import.meta.url), "utf8"));
   assert.deepEqual(routes.include, ["/*"]);
-  assert.deepEqual(routes.exclude, ["/", "/index.html", "/setup", "/assets/css/app.css", "/assets/js/setup.js"]);
+  assert.deepEqual(routes.exclude, ["/", "/index.html", "/setup", "/assets/css/app.css", "/assets/js/home.js", "/assets/js/setup.js"]);
   const { call } = createTestApp({ edav: undefined });
   for (const path of [
     "/README.md", "/functions/_lib/db.js", "/functions/_lib/saxes.js",
-    "/tests/helpers.mjs", "/package.json", "/scripts/build.mjs", "/functions/api/bootstrap.js",
+    "/tests/helpers.mjs", "/package.json", "/tests/setup.test.mjs", "/functions/[[path]].js",
   ]) {
     assert.equal((await call("GET", path)).status, 404);
   }
@@ -239,11 +240,12 @@ it("retries a stale sweep when an upload has reused an orphan", async () => {
 });
 
 it("initializes an empty database once under concurrent bootstrap requests", async () => {
-  const { call, sqlite, queryLog } = createTestApp();
+  const { call, sqlite, queryLog, prepare } = createTestApp();
   assert.equal((await call("GET", "/api/trash", { auth })).status, 503);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_schema").get().n, 0);
+  const code = await prepare();
   const init = password => call("POST", "/api/bootstrap", {
-    headers: { "X-Setup-Code": SETUP_CODE },
+    headers: { "X-Setup-Code": code },
     body: JSON.stringify({ password }),
   });
   const candidates = [password, "b".repeat(32)];
@@ -257,26 +259,29 @@ it("initializes an empty database once under concurrent bootstrap requests", asy
   assert.ok(!queryLog.some(sql => /CREATE /i.test(sql)));
 });
 
-it("rolls back schema creation if account insertion fails and allows retry", async () => {
-  const { DB, sqlite, call } = createTestApp();
+it("rolls back account creation and link deletion together on failure", async () => {
+  const { DB, sqlite, call, prepare } = createTestApp();
+  const code = await prepare();
   const init = () => call("POST", "/api/bootstrap", {
-    headers: { "X-Setup-Code": SETUP_CODE },
+    headers: { "X-Setup-Code": code },
     body: JSON.stringify({ password }),
   });
   const batch = DB.batch;
-  DB.batch = statements => batch([...statements.slice(0, -1), DB.prepare("INSERT INTO users DEFAULT VALUES")]);
+  DB.batch = statements => batch([...statements, DB.prepare("INSERT INTO users DEFAULT VALUES")]);
   assert.equal((await init()).status, 500);
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_schema").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM users").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT link FROM setup").get().link.endsWith(code), true);
+  assert.equal(sqlite.prepare("SELECT 1 FROM sqlite_schema WHERE name='entries'").get(), undefined);
   DB.batch = batch;
   assert.equal((await init()).status, 201);
 });
 
 it("preserves the account, revision and file on repeated bootstrap", async () => {
-  const { sqlite, put, send, post } = await setup();
+  const { sqlite, put, send, post, code } = await setup();
   assert.equal((await put("/x", "contents")).status, 201);
   const before = sqlite.prepare("SELECT * FROM users").get();
   assert.ok(before.revision > 0);
-  const retry = await post("bootstrap", { password }, { "X-Setup-Code": SETUP_CODE });
+  const retry = await post("bootstrap", { password }, { "X-Setup-Code": code });
   assert.equal(retry.status, 409);
   assert.deepEqual(sqlite.prepare("SELECT * FROM users").get(), before);
   assert.equal(await (await send("GET", "/dav/x")).text(), "contents");

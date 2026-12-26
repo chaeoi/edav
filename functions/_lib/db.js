@@ -3,6 +3,7 @@
 
 import { CHUNK_SIZE, HARD_MAX_FILE_BYTES, GC_DELETE_BATCH_SIZE } from "./config.js";
 import {
+  b64uEncode,
   generateVaultKey,
   openVault,
   unwrapVaultKey,
@@ -15,15 +16,16 @@ const dec = new TextDecoder();
 
 // ---------- Users & Vault ----------
 
-const schema = [
-  `CREATE TABLE IF NOT EXISTS users (
+const usersTable = `CREATE TABLE IF NOT EXISTS users (
     username    TEXT PRIMARY KEY,
     salt        TEXT NOT NULL,
     wrapped_key TEXT NOT NULL,
     wrap_nonce  TEXT NOT NULL,
     created_at  INTEGER NOT NULL,
     revision    INTEGER NOT NULL DEFAULT 0 CONSTRAINT edav_write_conflict CHECK (revision >= 0)
-  )`,
+  )`;
+
+const schema = [
   `CREATE TABLE IF NOT EXISTS blobs (
     username    TEXT NOT NULL,
     blob_id     TEXT NOT NULL,
@@ -79,15 +81,52 @@ const schema = [
   )`,
 ];
 
-export async function bootstrapUser(db, username, password, now = Date.now()) {
+export async function setupState(db) {
+  try {
+    if (await db.prepare("SELECT 1 FROM users LIMIT 1").first()) return { initialized: true };
+    return await db.prepare("SELECT link, expires_at FROM setup WHERE id = 1").first() || {};
+  } catch (err) {
+    if (/no such table: (?:main\.)?(users|setup)\b/i.test(err.message)) return {};
+    throw err;
+  }
+}
+
+export async function prepareSetup(db, origin) {
+  const state = await setupState(db);
+  if (state.initialized) return true;
+  const now = Date.now();
+  if (state.expires_at > now) return false;
+
+  const code = b64uEncode(crypto.getRandomValues(new Uint8Array(32)));
+  const link = `${origin}/setup#${code}`;
+  // Concurrent visits must keep the first valid link, even across deployments.
+  await db.batch([
+    db.prepare(usersTable),
+    db.prepare(`CREATE TABLE IF NOT EXISTS setup (
+      id INTEGER PRIMARY KEY CHECK (id = 1), link TEXT NOT NULL, expires_at INTEGER NOT NULL
+    )`),
+    db.prepare(`INSERT INTO setup (id, link, expires_at)
+      SELECT 1, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)
+      ON CONFLICT(id) DO UPDATE SET link = excluded.link, expires_at = excluded.expires_at
+      WHERE setup.expires_at <= ?`).bind(link, now + 86400000, now),
+  ]);
+  return !!(await setupState(db)).initialized;
+}
+
+export async function bootstrapUser(db, username, password, link) {
   const vaultKey = generateVaultKey();
   const { salt, wrappedKey, wrapNonce } = await wrapVaultKey(vaultKey, password, username);
+  const now = Date.now();
+  // Recheck the link inside the same transaction that creates admin and removes it.
   const insert = db.prepare(`INSERT INTO users (username, salt, wrapped_key, wrap_nonce, created_at)
-    SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`)
-    .bind(username, salt, wrappedKey, wrapNonce, now);
-  // Keep schema creation and the single-account check in one D1 transaction.
-  const results = await db.batch([...schema.map(sql => db.prepare(sql)), insert]);
-  return { created: results.at(-1).meta.changes === 1 };
+    SELECT ?, ?, ?, ?, ? FROM setup WHERE id = 1 AND link = ? AND expires_at > ?
+    AND NOT EXISTS (SELECT 1 FROM users)`)
+    .bind(username, salt, wrappedKey, wrapNonce, now, link, now);
+  const results = await db.batch([
+    ...schema.map(sql => db.prepare(sql)), insert,
+    db.prepare("DELETE FROM setup WHERE EXISTS (SELECT 1 FROM users)"),
+  ]);
+  return { created: results.at(-2).meta.changes === 1 };
 }
 
 export async function authenticateUser(db, username, password) {

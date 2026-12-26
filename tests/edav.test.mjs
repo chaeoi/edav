@@ -48,6 +48,11 @@ describe("edav bootstrap, auth, and security boundaries", () => {
     const app = createTestApp();
     await bootstrapDefault(app);
 
+    const directory = await app.call("GET", "/dav/", { auth: AUTH });
+    assert.equal(directory.status, 200);
+    assert.match(await directory.text(), /<title>WebDAV<\/title>/);
+    assert.equal((await app.call("HEAD", "/dav/", { auth: AUTH })).status, 200);
+
     const bad = await app.call("PROPFIND", "/dav/", {
       auth: basicAuthHeader(USER, "wrong-password-12345678"),
     });

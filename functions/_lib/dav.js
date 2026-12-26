@@ -4,8 +4,8 @@ import {
   commit, getEntry, getLatestVersionHash, getUsage, listDirectChildren, loadFileContent, storeFileBlobs,
 } from "./db.js";
 import {
-  checkPreconditions, HttpError, normalizeDavPath, parentOf, parseByteRange, parseDestinationPath,
-  readBody, response,
+  checkPreconditions, HttpError, encodeHref, nameOf, normalizeDavPath, parentOf, parseByteRange,
+  parseDestinationPath, readBody, response, xmlEscape,
 } from "./http.js";
 import { handleLock, loadLocks } from "./locks.js";
 import { findProperties, loadProperties, patchProperties, propertyStatement, XML_HEADERS } from "./properties.js";
@@ -108,7 +108,21 @@ async function handlePropfind(request, { db, username, vault, entry, path, locks
 }
 
 async function handleGetOrHead(request, { db, username, vault, entry }) {
-  if (entry.is_dir) throw new HttpError(405, "Cannot GET/HEAD a collection");
+  if (entry.is_dir) {
+    const children = await listDirectChildren(db, username, vault, entry.path);
+    const links = children.map(child => {
+      const label = nameOf(child.path) + (child.is_dir ? "/" : "");
+      return `<li><a href="${xmlEscape(encodeHref(child.path, child.is_dir))}">${xmlEscape(label)}</a></li>`;
+    }).join("");
+    const title = entry.path === "/" ? "WebDAV" : nameOf(entry.path);
+    const html = `<!doctype html><meta charset="utf-8"><title>${xmlEscape(title)}</title>` +
+      `<h1>${xmlEscape(entry.path)}</h1><ul>${links || "<li>(empty)</li>"}</ul>`;
+    return response(request.method === "HEAD" ? null : html, 200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Length": String(new TextEncoder().encode(html).length),
+      "X-Content-Type-Options": "nosniff",
+    });
+  }
   const headers = {
     "Content-Type": "application/octet-stream",
     "Content-Length": String(entry.size),

@@ -11,13 +11,25 @@ import {
   unauthorizedResponse,
 } from "./http.js";
 
-// Tampermonkey sends its extension origin even on authenticated WebDAV requests.
+// Store IDs published at https://www.tampermonkey.net/faq.php?locale=en&q=Q406
 const TAMPERMONKEY_ORIGINS = new Set([
   "chrome-extension://dhdgffkkebhmkfjojejmpbldmpobfkfo", // Chrome
   "chrome-extension://gcalenpjmijncebpfijmoaglllgpjagf", // Chrome Beta
   "chrome-extension://iikmkjmpaadaobahmlepeloendndfphd", // Edge
   "chrome-extension://fcmfnpggmnlmfebfghbfnillijihnkoh", // Edge Beta
+  "chrome-extension://mfdhdgbonjidekjkjmjaneanmdmpmidf", // Opera Add-ons
 ]);
+
+// Firefox and Safari assign a different extension UUID to each installation.
+const UUID_ORIGIN = /^(?:moz|safari-web)-extension:\/\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+function isDavExtension(origin, configured) {
+  if (TAMPERMONKEY_ORIGINS.has(origin)) return true;
+  if (typeof configured !== "string") return false;
+  if (!UUID_ORIGIN.test(origin) && !/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) return false;
+  const expected = origin.toLowerCase();
+  return configured.split(",").some(value => value.trim().toLowerCase().replace(/\/$/, "") === expected);
+}
 
 function isLocalhost(hostname) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -51,10 +63,10 @@ async function route(context) {
     }
 
     const origin = request.headers.get("Origin");
-    const extensionDav = isDav && TAMPERMONKEY_ORIGINS.has(origin);
-    if (origin && origin !== url.origin && !extensionDav &&
-        !["GET", "HEAD", "PROPFIND", "OPTIONS"].includes(request.method)) {
-      return json({ error: "Cross-origin write rejected" }, 403);
+    if (origin && origin !== url.origin && !["GET", "HEAD", "PROPFIND", "OPTIONS"].includes(request.method)) {
+      if (!isDav || !isDavExtension(origin, env.DAV_EXTENSION_ORIGINS)) {
+        return json({ error: "Cross-origin write rejected" }, 403);
+      }
     }
 
     if (url.pathname === "/api/setup" || url.pathname === "/api/bootstrap") {

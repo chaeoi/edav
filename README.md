@@ -27,7 +27,17 @@ D1 中的文件内容、路径、自定义属性和锁的路径及所有者信�
 
 在 Tampermonkey 的「实用工具」中选择 WebDAV，地址填 `https://<域名>/dav/`，用户名填 `admin`，密码填初始化时保存的密码。点击「导出」后，可在「显示备份」中查看和导入 ZIP 文件。油猴会自动创建 `Tampermonkey/` 目录，地址里无需再加这一层。
 
-edav 允许 Chrome 和 Edge 商店版 Tampermonkey（含 Beta）通过认证后写入 WebDAV。普通网页的跨域写入和扩展对管理 API 的跨域写入仍会被拒绝。
+从 Chrome、Edge 或 Opera 商店安装的[官方油猴](https://www.tampermonkey.net/faq.php?locale=en&q=Q406)可直接使用，包括 Chrome 和 Edge 的 Beta 版。在 Brave、Vivaldi 等浏览器中使用 Chrome 商店版也无需额外配置。
+
+### Firefox、Safari 和其他扩展
+
+Firefox 和 Safari 的扩展标识随安装环境变化。如果备份时报 `Cross-origin write rejected`，可单独授权该扩展。
+
+1. 从油猴管理面板地址栏复制扩展来源，只保留协议和标识，例如 `moz-extension://<UUID>` 或 `safari-web-extension://<UUID>`。也可在开发者工具的网络面板中查看备份请求的 `Origin`。
+2. 在 Cloudflare Pages 生产环境添加文本变量 `DAV_EXTENSION_ORIGINS`，填入实际来源后重新部署。多个来源用英文逗号分隔。其他 Chromium 扩展可填写 `chrome-extension://<扩展 ID>`。
+3. 重新安装扩展或更换浏览器配置后，核对标识并移除旧来源。
+
+只添加信任的扩展。该变量不接受网页地址、路径或通配符。授权仅适用于 WebDAV，仍须使用账号密码。管理 API 继续拒绝跨域写入。
 
 ## 容量设置
 

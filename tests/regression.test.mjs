@@ -341,3 +341,41 @@ it("rejects cross-origin writes while allowing same-origin clients and UTF-8 pat
   assert.match(xml, /404 Not Found/);
   assert.equal((await send("PROPFIND", "/dav/", '<propfind xmlns="DAV:"><propname/><allprop/></propfind>')).status, 400);
 });
+
+it("recognizes the Opera and Chrome/Edge Beta Tampermonkey store origins", async () => {
+  const { call, put, post } = await setup();
+  for (const id of [
+    "mfdhdgbonjidekjkjmjaneanmdmpmidf",
+    "gcalenpjmijncebpfijmoaglllgpjagf",
+    "fcmfnpggmnlmfebfghbfnillijihnkoh",
+  ]) {
+    const headers = { Origin: "chrome-extension://" + id };
+    assert.equal((await call("PUT", "/dav/backup", { headers })).status, 401);
+    assert.equal((await put("/" + id, "data", headers)).status, 201);
+    assert.equal((await post("setup", {}, headers)).status, 403);
+  }
+});
+
+it("allows only explicitly listed extra extension origins to write to WebDAV", async () => {
+  const firefox = "moz-extension://0431242b-9998-4678-930d-030d0e97a421";
+  const safari = "safari-web-extension://43BD3832-8A56-43B9-944E-1430A14E4719";
+  const chrome = "chrome-extension://" + "a".repeat(32);
+  const { call, send, post, put, env } = await setup();
+  const headers = { Origin: firefox };
+  assert.equal((await put("/backup.zip", "data", headers)).status, 403);
+  assert.equal((await put("/backup.zip", "data", { Origin: safari })).status, 403);
+  const invalid = ["null", "*", "https://other.example", firefox + ".example", safari + "/path"];
+  env.DAV_EXTENSION_ORIGINS = [chrome, firefox, safari.toLowerCase() + "/", ...invalid].join(", ");
+  assert.equal((await call("MKCOL", "/dav/sync/", { headers })).status, 401);
+  assert.equal((await send("MKCOL", "/dav/sync/", null, headers)).status, 201);
+  assert.equal((await put("/sync/backup.zip", "data", headers)).status, 201);
+  assert.equal((await put("/sync/backup.zip", "update", { Origin: chrome })).status, 204);
+  assert.equal((await put("/sync/backup.zip", "safari", { Origin: safari })).status, 204);
+  assert.equal((await post("password", {}, headers)).status, 403);
+  assert.equal((await post("bootstrap", {}, { Origin: safari })).status, 403);
+  for (const Origin of [...invalid, firefox.slice(0, -1) + "0", firefox.replace("moz", "safari-web")]) {
+    assert.equal((await put("/blocked", "data", { Origin })).status, 403);
+  }
+  env.DAV_EXTENSION_ORIGINS = "*";
+  assert.equal((await put("/sync/backup.zip", "blocked", headers)).status, 403);
+});

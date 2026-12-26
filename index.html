@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>edav</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <h1>edav</h1>
+  <p>单账号 WebDAV 服务，文件内容和路径加密保存在 D1 中。</p>
+  <ul>
+    <li>WebDAV 端点 <code>/dav/</code>（HTTP Basic Auth）</li>
+    <li>首次使用请打开 Cloudflare Pages 生产部署构建日志中的初始化链接。</li>
+    <li>修改密码 <code>POST /api/password</code></li>
+    <li>回收站 <code>GET /api/trash</code>、<code>POST /api/trash/restore</code></li>
+    <li>版本历史 <code>GET /api/versions?path=...</code>、<code>POST /api/versions/restore</code></li>
+    <li>垃圾回收 <code>POST /api/gc</code></li>
+  </ul>
+</body>
+</html>

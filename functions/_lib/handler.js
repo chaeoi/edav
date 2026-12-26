@@ -1,0 +1,75 @@
+// Main Cloudflare Pages Functions request router and authentication boundary.
+
+import { handleApiRequest, handleBootstrap } from "./api.js";
+import { handleDavRequest } from "./dav.js";
+import { authenticateUser, WriteConflict } from "./db.js";
+import {
+  HttpError,
+  json,
+  parseBasicAuth,
+  response,
+  unauthorizedResponse,
+} from "./http.js";
+
+function isLocalhost(hostname) {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+export async function handleRequest(context, setup) {
+  const result = await route(context, setup);
+  if (context.request.method !== "HEAD" || !result.body) return result;
+  return new Response(null, { status: result.status, headers: result.headers });
+}
+
+async function route(context, setup) {
+  const { request, env } = context;
+
+  try {
+    const url = new URL(request.url);
+
+    if (url.protocol !== "https:" && !isLocalhost(url.hostname)) {
+      return response("HTTPS required", 400);
+    }
+
+    const isApi = url.pathname.startsWith("/api/");
+    const isDav = url.pathname === "/dav" || url.pathname.startsWith("/dav/");
+    if (!isApi && !isDav) {
+      return response("Not found", 404);
+    }
+
+    if (!env?.DB) {
+      return json({ code: "missing_db", error: "D1 database binding 'DB' is not configured" }, 500);
+    }
+
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== url.origin && !["GET", "HEAD", "PROPFIND", "OPTIONS"].includes(request.method)) {
+      return json({ error: "Cross-origin write rejected" }, 403);
+    }
+
+    if (url.pathname === "/api/bootstrap") {
+      return await handleBootstrap(request, env, setup);
+    }
+
+    const auth = parseBasicAuth(request);
+    if (!auth) return unauthorizedResponse();
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const vault = await authenticateUser(env.DB, auth.username, auth.password);
+      if (!vault) return unauthorizedResponse();
+      const session = { username: auth.username, vault };
+      try {
+        const handle = isApi ? handleApiRequest : handleDavRequest;
+        return await handle(request, env, url, session);
+      } catch (err) {
+        if (!(err instanceof WriteConflict)) throw err;
+      }
+    }
+    return json({ error: "Concurrent update, retry request" }, 409);
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return json({ error: err.message }, err.status, err.headers);
+    }
+    console.error("edav request error:", err.name);
+    return json({ error: "Internal server error" }, 500);
+  }
+}
